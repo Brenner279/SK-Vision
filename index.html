@@ -85,6 +85,7 @@
     <button data-action="notes">▤ Notas</button>
     <button data-action="object">◇ Objeto 3D</button>
     <button data-action="draw">✎ Desenhar</button>
+    <button data-action="clear-draw">Apagar</button>
     <button data-action="switch-camera">↻ Câmera</button>
   </nav>
 
@@ -456,6 +457,8 @@
     function toggleDrawing(){
       drawingMode=!drawingMode;
       drawing=false;previousDrawPoint=null;gesture=null;
+      const drawButton=document.querySelector('[data-action="draw"]');
+      drawButton.textContent=drawingMode?"✓ Concluir":"✎ Desenhar";
       if(drawingMode){
         closeAllPanels();
         showToast("Desenho ativado: junte polegar e indicador e mova a mão.");
