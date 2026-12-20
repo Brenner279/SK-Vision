@@ -263,19 +263,97 @@
       lastNotesSave=window.setTimeout(saveNotes,350);
     });
 
-    async function startCamera(){
-      if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
-        throw new Error("Este navegador não liberou a câmera. Abra o site por HTTPS no Chrome.");
+    function explainCameraError(error){
+      const name=error && error.name ? error.name : "Erro desconhecido";
+      if(!window.isSecureContext || location.protocol!=="https:" && location.hostname!=="localhost"){
+        return "O navegador bloqueou a câmera porque o endereço não está em HTTPS. Abra o link publicado no GitHub Pages.";
       }
-      if(stream) stream.getTracks().forEach((track)=>track.stop());
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio:false,
-        video:{facingMode:{ideal:facingMode},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30,max:30}}
-      });
+      if(name==="NotAllowedError" || name==="PermissionDeniedError"){
+        return "Permissão da câmera negada. No Chrome, toque no ícone ao lado do endereço → Permissões do site → Câmera → Permitir; depois recarregue.";
+      }
+      if(name==="NotFoundError" || name==="DevicesNotFoundError"){
+        return "Nenhuma câmera foi encontrada ou disponibilizada para o navegador.";
+      }
+      if(name==="NotReadableError" || name==="TrackStartError"){
+        return "A câmera está ocupada por outro aplicativo. Feche Câmera, Meet, WhatsApp ou outro app que esteja usando a câmera e tente novamente.";
+      }
+      if(name==="OverconstrainedError" || name==="ConstraintNotSatisfiedError"){
+        return "O aparelho não aceitou as configurações solicitadas para a câmera. Tente novamente usando a câmera padrão.";
+      }
+      if(name==="SecurityError"){
+        return "O navegador bloqueou o acesso por segurança. Abra o site diretamente no Chrome e verifique as permissões da câmera.";
+      }
+      return "Falha ao iniciar a câmera ("+name+"). Feche outros aplicativos que usam a câmera e confira a permissão do site.";
+    }
+
+    async function startCamera(){
+      if(!window.isSecureContext){
+        throw new Error("A câmera exige HTTPS. Abra https://brenner279.github.io/SK-Vision/ diretamente no Chrome.");
+      }
+      if(!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia!=="function"){
+        throw new Error("Este navegador não disponibilizou a API de câmera. Abra o link diretamente no Google Chrome, não em uma janela interna de outro aplicativo.");
+      }
+
+      if(stream){
+        stream.getTracks().forEach((track)=>track.stop());
+        stream=null;
+      }
+      videoReady=false;
+
+      const attempts=[
+        {audio:false,video:{facingMode:{ideal:facingMode},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30}}},
+        {audio:false,video:{facingMode:{ideal:facingMode}}},
+        {audio:false,video:{width:{ideal:640},height:{ideal:480}}},
+        {audio:false,video:true}
+      ];
+      let lastError=null;
+      for(const constraints of attempts){
+        try{
+          stream=await navigator.mediaDevices.getUserMedia(constraints);
+          break;
+        }catch(error){
+          lastError=error;
+          if(error && ["NotAllowedError","PermissionDeniedError","NotFoundError","DevicesNotFoundError","NotReadableError","TrackStartError","SecurityError"].includes(error.name)){
+            throw new Error(explainCameraError(error));
+          }
+        }
+      }
+      if(!stream) throw new Error(explainCameraError(lastError));
+
+      video.muted=true;
+      video.autoplay=true;
+      video.playsInline=true;
       video.srcObject=stream;
-      await video.play();
+
+      await new Promise((resolve,reject)=>{
+        if(video.readyState>=1 && video.videoWidth>0){resolve();return;}
+        const timer=window.setTimeout(()=>reject(new Error("A câmera foi aberta, mas não enviou imagem ao navegador. Feche outros apps que usam a câmera e tente novamente.")),10000);
+        video.onloadedmetadata=()=>{
+          window.clearTimeout(timer);
+          if(video.videoWidth>0) resolve();
+          else reject(new Error("A câmera não forneceu uma imagem válida."));
+        };
+        video.onerror=()=>{
+          window.clearTimeout(timer);
+          reject(new Error("O vídeo da câmera não pôde ser exibido neste navegador."));
+        };
+      });
+
+      try{
+        await video.play();
+      }catch(playError){
+        throw new Error("A câmera foi autorizada, mas o navegador não iniciou o vídeo. Toque em Iniciar novamente e permita reprodução de mídia.");
+      }
+
       videoReady=true;
-      setStatus("Câmera pronta · iniciando mãos",true);
+      const track=stream.getVideoTracks()[0];
+      if(track){
+        track.onended=()=>{
+          videoReady=false;
+          setStatus("Câmera desconectada · toque em Iniciar",false);
+        };
+      }
+      setStatus("Câmera ativa · carregando mãos",true);
     }
 
     async function loadHandTracking(){
@@ -444,13 +522,15 @@
     requestAnimationFrame(animationLoop);
 
     async function switchCamera(){
+      const previousMode=facingMode;
       facingMode=facingMode==="environment"?"user":"environment";
       try{
         await startCamera();
         showToast(facingMode==="environment"?"Câmera traseira ativada":"Câmera frontal ativada");
       }catch(error){
-        facingMode=facingMode==="environment"?"user":"environment";
-        showToast("Não foi possível trocar a câmera.");
+        facingMode=previousMode;
+        showToast(error.message || "Não foi possível trocar a câmera.");
+        setStatus("Falha ao trocar câmera",false);
       }
     }
 
@@ -489,20 +569,22 @@
       startMessage.textContent="Solicitando acesso à câmera...";
       try{
         await startCamera();
-        startMessage.textContent="Câmera ativada. Carregando reconhecimento de mãos...";
+        $("#startScreen").hidden=true;
+        showToast("Câmera ativa. Inicializando reconhecimento de mãos...");
         try{
           await loadHandTracking();
-          startMessage.textContent="Tudo pronto!";
+          setStatus("Pronto · mostre sua mão",true);
+          showToast("SK Vision pronto para usar.");
         }catch(modelError){
-          console.error(modelError);
-          startMessage.textContent="Câmera ativa, mas o modelo de mãos não carregou. Verifique a internet e recarregue a página.";
-          setStatus("Câmera pronta · rastreamento indisponível",false);
+          console.error("Falha no MediaPipe:",modelError);
+          setStatus("Câmera ativa · gestos indisponíveis",false);
+          showToast("A câmera funciona. O reconhecimento de mãos não carregou; os botões por toque continuam disponíveis.");
         }
-        $("#startScreen").hidden=true;
       }catch(cameraError){
-        console.error(cameraError);
-        startMessage.textContent=cameraError.message||"Não foi possível abrir a câmera.";
+        console.error("Falha na câmera:",cameraError);
+        startMessage.textContent=cameraError.message||explainCameraError(cameraError);
         $("#startBtn").disabled=false;
+        setStatus("Não foi possível abrir a câmera",false);
       }
     });
 
