@@ -1,0 +1,21 @@
+{
+  "id": "./",
+  "name": "SK Vision — Realidade Mista",
+  "short_name": "SK Vision",
+  "description": "Câmera e interação por gestos em uma experiência de realidade mista no navegador.",
+  "lang": "pt-BR",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#02060c",
+  "theme_color": "#07111f",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
