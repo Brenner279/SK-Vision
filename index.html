@@ -286,6 +286,16 @@
       return "Falha ao iniciar a câmera ("+name+"). Feche outros aplicativos que usam a câmera e confira a permissão do site.";
     }
 
+    async function readCameraPermission(){
+      try{
+        if(!navigator.permissions || typeof navigator.permissions.query!=="function") return "unknown";
+        const permission=await navigator.permissions.query({name:"camera"});
+        return permission.state || "unknown";
+      }catch(error){
+        return "unknown";
+      }
+    }
+
     async function startCamera(){
       if(!window.isSecureContext){
         throw new Error("A câmera exige HTTPS. Abra https://brenner279.github.io/SK-Vision/ diretamente no Chrome.");
@@ -565,10 +575,23 @@
     });
 
     $("#startBtn").addEventListener("click",async()=>{
-      $("#startBtn").disabled=true;
-      startMessage.textContent="Solicitando acesso à câmera...";
+      const startButton=$("#startBtn");
+      startButton.disabled=true;
+      startMessage.textContent="Verificando a permissão da câmera...";
+      let waitingTimer=null;
       try{
+        const permissionState=await readCameraPermission();
+        if(permissionState==="denied"){
+          throw new Error("O acesso à câmera está bloqueado para este site. No Chrome, toque no ícone à esquerda do endereço → Permissões → Câmera → Permitir. No Android, confira também Configurações → Aplicativos → Chrome → Permissões → Câmera.");
+        }
+        startMessage.textContent="Solicitando acesso à câmera...";
+        waitingTimer=window.setTimeout(()=>{
+          if(!videoReady){
+            startMessage.textContent="O Chrome ainda não respondeu ao pedido. Se não apareceu a janela de permissão, confira: ícone à esquerda do endereço → Permissões do site → Câmera → Permitir. No Android: Configurações → Aplicativos → Chrome → Permissões → Câmera. Depois volte e tente novamente.";
+          }
+        },9000);
         await startCamera();
+        window.clearTimeout(waitingTimer);
         $("#startScreen").hidden=true;
         showToast("Câmera ativa. Inicializando reconhecimento de mãos...");
         try{
@@ -581,9 +604,10 @@
           showToast("A câmera funciona. O reconhecimento de mãos não carregou; os botões por toque continuam disponíveis.");
         }
       }catch(cameraError){
+        if(waitingTimer) window.clearTimeout(waitingTimer);
         console.error("Falha na câmera:",cameraError);
         startMessage.textContent=cameraError.message||explainCameraError(cameraError);
-        $("#startBtn").disabled=false;
+        startButton.disabled=false;
         setStatus("Não foi possível abrir a câmera",false);
       }
     });
